@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>California Housing Price Predictor</title>
+    <!-- 1. Load Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 2. Load ONNX Runtime Web for running the model -->
+    <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/ort.min.js"></script>
+    <style>
+        /* Simple styling for the result */
+        #result-div {
+            transition: all 0.3s ease;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex items-center justify-center font-sans">
+    <div class="bg-white p-8 rounded-xl shadow-lg w-full max-w-2xl">
+        
+        <h1 class="text-3xl font-bold text-gray-800 text-center mb-6">California Housing Price Predictor</h1>
+        <p class="text-center text-gray-600 mb-8">Enter the details for a housing block to predict its median value. This model runs entirely in your browser using ONNX.js.</p>
+        
+        <!-- The form for user input -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <!-- Feature Inputs -->
+            <div>
+                <label for="medInc" class="block text-sm font-medium text-gray-700">Median Income (in $10,000s)</label>
+                <input type="number" id="medInc" value="8.3" class="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500">
+            </div>
+            <div>
+                <label for="houseAge" class="block text-sm font-medium text-gray-700">Median House Age</label>
+                <input type="number" id="houseAge" value="41" class="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500">
+            </div>
+            <div>
+                <label for="aveRooms" class="block text-sm font-medium text-gray-700">Average Rooms</label>
+                <input type="number" id="aveRooms" value="6.9" class="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500">
+            </div>
+            <div>
+                <label for="aveBedrms" class="block text-sm font-medium text-gray-700">Average Bedrooms</label>
+                <input type="number" id="aveBedrms" value="1.0" class="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500">
+            </div>
+            <div>
+                <label for="population" class="block text-sm font-medium text-gray-700">Block Population</label>
+                <input type="number" id="population" value="322" class="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500">
+            </div>
+            <div>
+                <label for="aveOccup" class="block text-sm font-medium text-gray-700">Average Occupancy</label>
+                <input type="number" id="aveOccup" value="2.5" class="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500">
+            </div>
+            <div>
+                <label for="latitude" class="block text-sm font-medium text-gray-700">Latitude</label>
+                <input type="number" id="latitude" value="37.88" class="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500">
+            </div>
+            <div>
+                <label for="longitude" class="block text-sm font-medium text-gray-700">Longitude</label>
+                <input type="number" id="longitude" value="-122.23" class="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500">
+            </div>
+        </div>
+        
+        <!-- Button to trigger prediction -->
+        <div class="mt-8 text-center">
+            <button id="predict-button" class="w-full md:w-1/2 px-6 py-3 border border-transparent text-base font-medium rounded-md shadow-sm text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">
+                Predict Price
+            </button>
+        </div>
+        
+        <!-- Div to display the result -->
+        <div id="result-div" class="mt-8 p-4 text-center text-xl font-bold rounded-md bg-gray-50 text-gray-500 opacity-0 scale-95">
+            Loading model...
+        </div>
+    </div>
+
+    <script>
+        // --- 3. JavaScript to run the ONNX model ---
+
+        // ====================================================================
+        //  VITAL STEP: SCALER VALUES PRE-FILLED
+        // ====================================================================
+        // These values are from your Step 1.6 output.
+        
+        const SCALER_MEAN = [3.8807542575097025, 28.60828488372093, 5.435235020487511, 1.0966847487895384, 1426.453003875969, 3.096961194668754, 35.64314922480603, -119.58229045542558];
+        const SCALER_SCALE = [1.904236257747077, 12.602117730095111, 2.387302579723397, 0.4332014262644869, 1137.0219480466546, 11.578393509846865, 2.136600595041553, 2.005592806566646];
+        
+        // ====================================================================
+
+        // This must match the filename you upload to GitHub
+        const modelPath = 'regression_model.onnx';
+        const resultDiv = document.getElementById('result-div');
+        const predictButton = document.getElementById('predict-button');
+        let session;
+
+        // --- 1. Load the ONNX session ---
+        async function loadModel() {
+            try {
+                // ort.InferenceSession.create() is the main entry point.
+                session = await ort.InferenceSession.create(modelPath);
+                console.log('ONNX session loaded successfully.');
+                resultDiv.textContent = 'Model loaded. Ready to predict!';
+                resultDiv.classList.replace('text-gray-500', 'text-green-600');
+                resultDiv.style.opacity = 1;
+                resultDiv.style.transform = 'scale(1)';
+            } catch (error) {
+                console.error('Failed to load ONNX session:', error);
+                resultDiv.textContent = 'Error: Could not load model. (Check that regression_model.onnx is in the same folder)';
+                resultDiv.classList.replace('text-gray-500', 'text-red-600');
+            }
+        }
+        
+        // --- 2. Run the prediction ---
+        async function runPrediction() {
+            if (!session) {
+                resultDiv.textContent = 'Model is still loading, please wait...';
+                return;
+            }
+
+            try {
+                // A. Get all 8 input values from the form
+                const inputs = [
+                    parseFloat(document.getElementById('medInc').value),
+                    parseFloat(document.getElementById('houseAge').value),
+                    parseFloat(document.getElementById('aveRooms').value),
+                    parseFloat(document.getElementById('aveBedrms').value),
+                    parseFloat(document.getElementById('population').value),
+                    parseFloat(document.getElementById('aveOccup').value),
+                    parseFloat(document.getElementById('latitude').value),
+                    parseFloat(document.getElementById('longitude').value)
+                ];
+
+                // B. Preprocess the inputs (Apply the StandardScaler)
+                // This step is CRITICAL and must match the Python script.
+                const scaledInputs = inputs.map((value, i) => {
+                    return (value - SCALER_MEAN[i]) / SCALER_SCALE[i];
+                });
+
+                // C. Convert the data to a Float32Array
+                const inputData = new Float32Array(scaledInputs);
+                
+                // D. Create the ONNX Tensor
+                const inputTensor = new ort.Tensor('float32', inputData, [1, 8]);
+
+                // E. Run the model
+                const feeds = { 'input': inputTensor };
+                const results = await session.run(feeds);
+
+                // F. Get the output
+                const outputData = results.output.data;
+                const predictedValue = outputData[0]; 
+                
+                // Format the price (which is in $100,000s)
+                const formattedPrice = (predictedValue * 100000).toLocaleString('en-US', {
+                    style: 'currency',
+                    currency: 'USD',
+                    maximumFractionDigits: 0
+                });
+
+                // G. Display the result
+                resultDiv.textContent = `Predicted Value: ${formattedPrice}`;
+                resultDiv.classList.replace('text-gray-500', 'text-indigo-700');
+                resultDiv.classList.replace('text-red-600', 'text-indigo-700');
+                resultDiv.classList.replace('text-green-600', 'text-indigo-700');
+                resultDiv.style.opacity = 1;
+                resultDiv.style.transform = 'scale(1)';
+
+            } catch (error) {
+                console.error('Error running prediction:', error);
+                resultDiv.textContent = 'Error: Prediction failed.';
+                resultDiv.classList.replace('text-gray-500', 'text-red-600');
+            }
+        }
+
+        // --- 3. Set up event listeners ---
+        predictButton.addEventListener('click', runPrediction);
+        document.addEventListener('DOMContentLoaded', loadModel);
+
+    </script>
+</body>
+</html>
